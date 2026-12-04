@@ -136,7 +136,7 @@ Value* constant_to_value(Function *F, BasicBlock *BB, ConstantData *c){
   gv->setInitializer(c);
 
   IRBuilder<> Builder(BB->getFirstNonPHI());
-  Value *v = Builder.CreateLoad(gv);
+  Value *v = Builder.CreateLoad(gv->getValueType(), gv);
   return v;
 }
 
@@ -522,20 +522,22 @@ void ProgramSlicing::slice(Function *F, Instruction *I) {
   set_exit_block(F);
 
   PassBuilder PB;
+  LoopAnalysisManager LAM;
   FunctionAnalysisManager FAM;
+  CGSCCAnalysisManager CGAM;
+  ModuleAnalysisManager MAM;
+  PB.registerModuleAnalyses(MAM);
+  PB.registerCGSCCAnalyses(CGAM);
   PB.registerFunctionAnalyses(FAM);
+  PB.registerLoopAnalyses(LAM);
+  PB.crossRegisterProxies(LAM, FAM, CGAM, MAM);
 
-  UnreachableBlockElimPass u;
-  u.run(*F, FAM);
-
-  DCEPass d;
-  d.run(*F, FAM);
-
-  SimplifyCFGPass sf;
-  sf.run(*F, FAM);
-
-  SinkingPass si;
-  si.run(*F, FAM);
+  FunctionPassManager FPM;
+  FPM.addPass(UnreachableBlockElimPass());
+  FPM.addPass(DCEPass());
+  FPM.addPass(SimplifyCFGPass());
+  FPM.addPass(SinkingPass());
+  FPM.run(*F, FAM);
 
   split_predicate_live(F);
   replace_noninst_phientry_toinst(F);
@@ -573,10 +575,11 @@ void ProgramSlicing::slice(Function *F, Instruction *I) {
   }
 
 
-  // u.run(*F, FAM);
-  // si.run(*F, FAM);
   // F->viewCFG();
-  sf.run(*F, FAM);
+  FAM.invalidate(*F, PreservedAnalyses::none());
+  FunctionPassManager CleanupFPM;
+  CleanupFPM.addPass(SimplifyCFGPass());
+  CleanupFPM.run(*F, FAM);
 
   // delete_blocks(F, alive_blocks);
 

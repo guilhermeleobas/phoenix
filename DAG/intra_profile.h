@@ -23,6 +23,7 @@
 #include "llvm/Transforms/Utils/Cloning.h"
 
 #include "insertIf.h"
+#include "profile_config.h"
 #include "utils.h"
 
 namespace phoenix {
@@ -55,7 +56,7 @@ Instruction *create_switch(Function *F, BasicBlock *BB, BasicBlock *BBProfile, B
   // 2. Create the switch with a default jump to BBProfile
   BasicBlock *BBSwitch = BasicBlock::Create(F->getContext(), "Switch", F, BB);
   Builder.SetInsertPoint(BBSwitch);
-  Instruction *load = Builder.CreateLoad(switch_control_ptr, "switch_control");
+  Instruction *load = Builder.CreateLoad(Type::getInt32Ty(F->getContext()), switch_control_ptr, "switch_control");
   SwitchInst *si = Builder.CreateSwitch(load, BBProfile, SWITCH_NUM_CASES);
 
   // Case with 1 with a jump to BB
@@ -68,7 +69,7 @@ Instruction *create_switch(Function *F, BasicBlock *BB, BasicBlock *BBProfile, B
   for (BasicBlock *pred : predecessors(BB)) {
     if (pred == BBSwitch)
       continue;
-    TerminatorInst *TI = pred->getTerminator();
+    Instruction *TI = pred->getTerminator();
 
     switch (TI->getOpcode()) {
       case Instruction::Br:
@@ -106,7 +107,7 @@ AllocaInst *create_c1(Function *F, BasicBlock *BBProfile) {
   // c1 inc
   Builder.SetInsertPoint(BBProfile->getFirstNonPHI());
 
-  LoadInst *load_c1 = Builder.CreateLoad(c1_ptr, "c1.load");
+  LoadInst *load_c1 = Builder.CreateLoad(Type::getInt32Ty(F->getContext()), c1_ptr, "c1.load");
   Value *c1_inc = Builder.CreateAdd(load_c1, one, "c1.inc");
   Builder.CreateStore(c1_inc, c1_ptr);
 
@@ -135,7 +136,7 @@ AllocaInst *create_c2(Function *F, BasicBlock *BBProfile, Value *before, Value *
 
   Value *select = Builder.CreateSelect(cmp, one, zero);
 
-  LoadInst *load_c2 = Builder.CreateLoad(c2_ptr, "c2.load");
+  LoadInst *load_c2 = Builder.CreateLoad(Type::getInt32Ty(F->getContext()), c2_ptr, "c2.load");
   Value *c2_inc = Builder.CreateAdd(load_c2, select, "c2.inc");
   Builder.CreateStore(c2_inc, c2_ptr);
 
@@ -181,13 +182,8 @@ void create_BBOpt(ValueToValueMapTy &VMap, StoreInst *store, Value *V, Value *co
 // @c1 : # of times @BBProfile were executed
 // @c2 : # of times @V == @constant on @BBProfile
 // @n_iter : max. number of iterations of @BBProfile
-// @gap : The minimum difference between @c1 and @c2 to use BBOpt instead of
-// BB.
-//   - The reasoning behind is: If @c1 ~ @c2, then we use @BB. Otherwise we
-//   use @BBProfile.
-//   - @gap controls how close @c1 must be from @c2 for us to choose @BB:
-//       if (@c1 - @c2) >= @gap then use @BBOpt
-//       else use @BB
+// Selects BBOpt when the fraction of silent samples reaches the shared
+// threshold in profile_config.h.
 //
 // Creates a basic block that changes the value of @switch_control based
 // on the counters.
@@ -197,26 +193,20 @@ void create_BBControl(Function *F,
                       Value *switch_control_ptr,
                       Value *c1_ptr,
                       Value *c2_ptr,
-                      ConstantInt *n_iter,
-                      ConstantInt *gap) {
+                      ConstantInt *n_iter) {
   auto *I32Ty = Type::getInt32Ty(F->getContext());
   auto *BBOpt_target_value = ConstantInt::get(I32Ty, SWITCH_BB_OPT_INDEX);
   auto *BB_target_value = ConstantInt::get(I32Ty, SWITCH_BB_INDEX);
-
-  auto *one = ConstantInt::get(I32Ty, 1);
-  auto *zero = ConstantInt::get(I32Ty, 0);
 
   // Create BBControl and insert it right after BBProfile
   BasicBlock *BBControl = BBProfile->splitBasicBlock(BBProfile->getTerminator(), "BBControl");
   IRBuilder<> Builder(BBControl->getFirstNonPHI());
 
-  Value *c1 = Builder.CreateLoad(c1_ptr, "c1");
-  Value *c2 = Builder.CreateLoad(c2_ptr, "c2");
-  Value *switch_control = Builder.CreateLoad(switch_control_ptr, "switch_control");
+  Value *c1 = Builder.CreateLoad(I32Ty, c1_ptr, "c1");
+  Value *c2 = Builder.CreateLoad(I32Ty, c2_ptr, "c2");
+  Value *switch_control = Builder.CreateLoad(I32Ty, switch_control_ptr, "switch_control");
 
-  // if c2 > gap then we change switch_control to jump to BBOpt, otherwise,
-  // jump to BB
-  Value *gap_cmp = Builder.CreateICmpSGE(c2, gap, "gap.cmp");
+  Value *gap_cmp = meets_silent_sample_threshold(Builder, c2, c1);
   Value *new_target = Builder.CreateSelect(gap_cmp, BBOpt_target_value, BB_target_value);
 
   // decide if it is time to change the switch jump
@@ -233,14 +223,10 @@ void create_BBControl(Function *F,
                       Value *switch_control_ptr,
                       Value *c1_ptr,
                       Value *c2_ptr) {
-#define N_ITER 1000
-#define GAP 501
-
   auto *I32Ty = Type::getInt32Ty(F->getContext());
-  auto *n_iter = ConstantInt::get(I32Ty, N_ITER);
-  auto *gap = ConstantInt::get(I32Ty, GAP);
+  auto *n_iter = ConstantInt::get(I32Ty, ProfileSampleCount);
 
-  create_BBControl(F, BBProfile, switch_control_ptr, c1_ptr, c2_ptr, n_iter, gap);
+  create_BBControl(F, BBProfile, switch_control_ptr, c1_ptr, c2_ptr, n_iter);
 }
 
 // finds all users of @I that are outside @BB
@@ -296,7 +282,7 @@ void create_phi_nodes(Function *F,
         if (!isa<Instruction>(op))
           continue;
         if (cast<Instruction>(op) == &I) {
-          DEBUG(errs() << "replacing " << *op << " -> " << *phi << "\n");
+          LLVM_DEBUG(errs() << "replacing " << *op << " -> " << *phi << "\n");
           Inst->setOperand(i, phi);
         }
       }

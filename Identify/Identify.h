@@ -2,6 +2,7 @@
 
 using namespace llvm;
 
+#include <optional>
 #include <vector>
 
 #include "Position.h"
@@ -25,12 +26,12 @@ private:
 
   // Check if the current instruction I can reach a store following the control
   // flow graph. Note that I must pass the `is_arith_inst_of_interest` test
-  Optional<StoreInst *> can_reach_store(Instruction *I);
+  std::optional<StoreInst *> can_reach_store(Instruction *I);
 
   //
   bool check_operands_equals(const Value *vu, const Value *vv);
-  Optional<GetElementPtrInst*> check_op(LoadInst *li, GetElementPtrInst *dest_gep);
-  Optional<Geps> good_to_go(Instruction *I);
+  std::optional<GetElementPtrInst*> check_op(LoadInst *li, GetElementPtrInst *dest_gep);
+  std::optional<Geps> good_to_go(Instruction *I);
 
   // gather info about I
   void set_loop_depth(LoopInfo *LI, Geps &g);

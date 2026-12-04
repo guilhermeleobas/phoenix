@@ -61,19 +61,17 @@ void Store::create_call(Module *M,
   auto *I64Ty = Type::getInt64Ty(M->getContext());
   auto *I1Ty = Type::getInt1Ty(M->getContext());
 
-  Constant *const_function =
+  auto const_function =
       M->getOrInsertFunction(function_name, FunctionType::getVoidTy(M->getContext()),
                              I64Ty,   // store_id
                              I64Ty,   // is_marked
                              I64Ty);  // cmp
 
-  Function *f = cast<Function>(const_function);
-
   std::vector<Value *> params;
   params.push_back(store_id);
   params.push_back(is_marked);
   params.push_back(cmp);
-  CallInst *call = Builder.CreateCall(f, params);
+  CallInst *call = Builder.CreateCall(const_function, params);
 }
 
 void Store::track_store(Module *M, StoreInst *S, unsigned store_id, bool is_marked) {
@@ -82,7 +80,7 @@ void Store::track_store(Module *M, StoreInst *S, unsigned store_id, bool is_mark
   Value *ptr = S->getPointerOperand();
   Value *val = S->getValueOperand();
 
-  LoadInst *load = Builder.CreateLoad(ptr, "load");
+  LoadInst *load = Builder.CreateLoad(val->getType(), ptr, "load");
 
   Value *cmp;
   if (val->getType()->isFloatingPointTy()) {
@@ -103,13 +101,11 @@ void Store::insert_dump_call(Module *M, Instruction *I) {
   IRBuilder<> Builder(I);
 
   // Let's create the function call
-  Constant *const_function =
+  auto const_function =
       M->getOrInsertFunction("dump_records", FunctionType::getVoidTy(M->getContext()));
 
-  Function *f = cast<Function>(const_function);
-
   // Create the call
-  Builder.CreateCall(f, std::vector<Value *>());
+  Builder.CreateCall(const_function, std::vector<Value *>());
 }
 
 // Find the return inst and create call to `dump_records`

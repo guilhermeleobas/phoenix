@@ -40,6 +40,7 @@ enum OptType {
   IntraProfilling,
   InterProfilling,
   StoreElimination,
+  AccumulatorEAE,
 };
 
 cl::opt<OptType> DagInstrumentation(
@@ -49,7 +50,18 @@ cl::opt<OptType> DagInstrumentation(
     cl::values(clEnumValN(OptType::LoadElimination, "eae", "no profilling at all"),
                clEnumValN(OptType::IntraProfilling, "alp", "Inner loop profile"),
                clEnumValN(OptType::StoreElimination, "ess", "just check if the store is silent"),
-               clEnumValN(OptType::InterProfilling, "plp", "Outer loop profiler!")));
+               clEnumValN(OptType::InterProfilling, "plp", "Outer loop profiler!"),
+                clEnumValN(OptType::AccumulatorEAE, "eae-ssa", "EAE with loop-carried accumulators")));
+
+namespace phoenix {
+cl::opt<AccumulatorGuardChoice> AccumulatorEAEGuardChoice(
+    "dag-eae-guard",
+    cl::desc("Operand guarded by eae-ssa"),
+    cl::init(GuardOperandA),
+    cl::values(clEnumValN(GuardOperandA, "a", "Guard the first product operand"),
+               clEnumValN(GuardOperandB, "b", "Guard the second product operand"),
+               clEnumValN(GuardEitherOperand, "either", "Guard when either operand is zero")));
+} // namespace phoenix
 
 // This should implement a cost model
 // Right now we only insert the `if` if the depth is >= threshold(1)
@@ -58,7 +70,7 @@ bool DAG::worth_insert_if(Geps &g, unsigned loop_threshold = 1) {
   if (g.get_loop_depth() >= loop_threshold)
     return true;
 
-  DEBUG(dbgs() << "skipping: " << *g.get_instruction() << "\n"
+  LLVM_DEBUG(dbgs() << "skipping: " << *g.get_instruction() << "\n"
                << " threshold " << g.get_loop_depth() << " is not greater than " << loop_threshold
                << "\n\n");
   return false;
@@ -103,6 +115,11 @@ void DAG::split(BasicBlock *from) {
 
 //
 void DAG::run_dag_opt(Function &F) {
+  if (DagInstrumentation == OptType::AccumulatorEAE) {
+    phoenix::loop_carried_accumulator_eae(F, this->LI, this->DT);
+    return;
+  }
+
   auto geps = this->Idtf->get_instructions_of_interest();
 
   if (geps.size() == 0)

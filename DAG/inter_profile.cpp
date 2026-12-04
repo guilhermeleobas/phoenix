@@ -25,6 +25,7 @@
 
 #include "../ProgramSlicing/ProgramSlicing.h"
 #include "inter_profile.h"
+#include "profile_config.h"
 #include "utils.h"
 
 using namespace llvm;
@@ -76,6 +77,8 @@ static std::vector<Loop *> find_loop_chain(LoopInfo *LI, Loop *L) {
       break;
     }
   }
+
+  return v;
 }
 
 static std::vector<Loop *> find_loop_chain(LoopInfo *LI, BasicBlock *BB) {
@@ -91,7 +94,7 @@ static BasicBlock *split_pre_header(Loop *L, LoopInfo *LI, DominatorTree *DT) {
   std::swap(pp, ph);
   std::vector<Instruction *> insts;
   for (Instruction &I : *pp) {
-    if (isa<TerminatorInst>(&I))
+    if (I.isTerminator())
       break;
     insts.push_back(&I);
   }
@@ -164,7 +167,7 @@ static void create_new_loops(Loop *OrigLoop,
                              LoopInfo *LI,
                              Loop *ParentLoop,
                              std::map<Loop *, Loop *> &ClonedLoopMap) {
-  if (OrigLoop->empty())
+  if (OrigLoop->getSubLoops().empty())
     return;
 
   for (auto CurrLoop : OrigLoop->getSubLoops()) {
@@ -309,7 +312,7 @@ static void increment_cnt_counter(Function *C, Instruction *value_after, Instruc
   auto *I32Ty = Type::getInt32Ty(C->getContext());
   auto *one = ConstantInt::get(I32Ty, 1);
 
-  LoadInst *counter = Builder.CreateLoad(ptr, "cnt");
+  LoadInst *counter = Builder.CreateLoad(I32Ty, ptr, "cnt");
   Value *inc = Builder.CreateAdd(counter, one, "cnt_inc");
   Builder.CreateStore(inc, ptr);
 }
@@ -324,7 +327,7 @@ static void increment_eq_counter(Function *C,
   auto *zero = ConstantInt::get(I32Ty, 0);
   auto *one = ConstantInt::get(I32Ty, 1);
 
-  LoadInst *counter = Builder.CreateLoad(ptr, "eq_counter");
+  LoadInst *counter = Builder.CreateLoad(I32Ty, ptr, "eq_counter");
 
   Value *cmp;
 
@@ -356,37 +359,16 @@ static void increment_eq_counter(Function *C,
   Builder.CreateStore(inc, ptr);
 }
 
-static void change_return(Function *C, Instruction *eq_ptr, Instruction *cnt_ptr, Value *treshold) {
-  auto *I1Ty = Type::getInt1Ty(C->getContext());
-  auto *zero = ConstantInt::get(I1Ty, 0);
-  auto *one = ConstantInt::get(I1Ty, 1);
-
+static void change_return(Function *C, Instruction *eq_ptr, Instruction *cnt_ptr) {
   for (auto &BB : *C) {
     if (ReturnInst *ri = dyn_cast<ReturnInst>(BB.getTerminator())) {
       IRBuilder<> Builder(ri);
 
-      // cnt is the number of times the sampling function was executed
-      // the default value is 1000
-      Instruction *cnt = Builder.CreateLoad(cnt_ptr, "cnt");
-      Instruction *eq = Builder.CreateLoad(eq_ptr, "eq");
-
-      // now we need to compare if the eq is SMALLER than a threshold
-      // if eq ~= cnt, then the store was silent most of the times
-      // therefore we return 1
-      Value *sub = Builder.CreateSub(cnt, eq, "sub");
-
-      // add_dump_msg(&BB, "function: ");
-      // add_dump_msg(&BB, C->getName());
-      // add_dump_msg(&BB, "\n");
-      // add_dump_msg(&BB, "cnt value: %d\n", cnt);
-      // add_dump_msg(&BB, "eq value: %d\n", eq);
-      // add_dump_msg(&BB, "sub value: %d\n", sub);
-
-      Value *cmp = Builder.CreateICmpSLE(sub, treshold, "cmp");
-      Value *ret = Builder.CreateSelect(cmp, one, zero);
+      Instruction *cnt = Builder.CreateLoad(Type::getInt32Ty(C->getContext()), cnt_ptr, "cnt");
+      Instruction *eq = Builder.CreateLoad(Type::getInt32Ty(C->getContext()), eq_ptr, "eq");
+      Value *ret = meets_silent_sample_threshold(Builder, eq, cnt);
 
       Builder.CreateRet(ret);
-
       ri->dropAllReferences();
       ri->eraseFromParent();
     }
@@ -436,7 +418,7 @@ static void limit_num_iter(Function *fn,
   // Loads the counter
   // compare it against num_iter
   IRBuilder<> Builder(split);
-  LoadInst *cnt = Builder.CreateLoad(cnt_ptr);
+  LoadInst *cnt = Builder.CreateLoad(Type::getInt32Ty(fn->getContext()), cnt_ptr);
   Value *cond = Builder.CreateICmpSLT(cnt, num_iter);
   Builder.CreateCondBr(cond, prox, exit);
 }
@@ -448,10 +430,8 @@ static void add_counters(Function *C, Instruction *value_before, Instruction *va
   increment_eq_counter(C, value_before, value_after, eq_ptr);
   increment_cnt_counter(C, value_after, cnt_ptr);
 
-#define N_ITER 1000
-#define GAP ((N_ITER / 2) + 1)
-  change_return(C, eq_ptr, cnt_ptr, get_constantint(C, GAP));
-  limit_num_iter(C, value_after, cnt_ptr, get_constantint(C, N_ITER));
+  change_return(C, eq_ptr, cnt_ptr);
+  limit_num_iter(C, value_after, cnt_ptr, get_constantint(C, ProfileSampleCount));
 }
 
 static bool getIncomingAndBackEdge(Loop *L, BasicBlock *&Incoming, BasicBlock *&Backedge) {
@@ -481,7 +461,7 @@ static bool getIncomingAndBackEdge(Loop *L, BasicBlock *&Incoming, BasicBlock *&
 
 static Instruction *get_predicate(BasicBlock *BB) {
   Value *term = BB->getTerminator();
-  assert(isa<BranchInst>(term) && "BB TerminatorInst is not a branch inst");
+  assert(isa<BranchInst>(term) && "BB terminator is not a branch inst");
   BranchInst *br = cast<BranchInst>(term);
   if (br->isConditional())
     return cast<Instruction>(br->getCondition());

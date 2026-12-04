@@ -147,7 +147,7 @@ bool Identify::can_insert_if(const Geps &g) {
 
 //
 
-Optional<StoreInst *> Identify::can_reach_store(Instruction *I) {
+std::optional<StoreInst *> Identify::can_reach_store(Instruction *I) {
   assert(is_arith_inst_of_interest(I));
 
   for (Value *op : I->users()) {
@@ -157,7 +157,7 @@ Optional<StoreInst *> Identify::can_reach_store(Instruction *I) {
     }
   }
 
-  return None;
+  return std::nullopt;
 }
 
 // Let's just check if the operands of the two instructiosn are the same
@@ -189,7 +189,7 @@ bool Identify::check_operands_equals(const Value *vu, const Value *vv) {
 // the pointer loaded is the same as the dest_gep
 // Given that every GetElementPtrInst has a %base pointer as
 // as well as an %offset, we just compare them.
-Optional<GetElementPtrInst *> Identify::check_op(LoadInst *li,
+std::optional<GetElementPtrInst *> Identify::check_op(LoadInst *li,
                                                  GetElementPtrInst *dest_gep) {
 
   GetElementPtrInst *op_gep = nullptr;
@@ -199,43 +199,43 @@ Optional<GetElementPtrInst *> Identify::check_op(LoadInst *li,
     if (isa<GetElementPtrInst>(bit->getOperand(0)))
       op_gep = cast<GetElementPtrInst>(bit->getOperand(0));
     else
-      return None;
+      return std::nullopt;
   }
   else if (isa<GetElementPtrInst>(li->getPointerOperand())){
     op_gep = cast<GetElementPtrInst>(li->getPointerOperand());
   }
   else {
-    return None;
+    return std::nullopt;
   }
 
   // To-Do, check for types other than GetElementPtrInst
   // if (!isa<GetElementPtrInst>(li->getPointerOperand()))
-    // return None;
+    // return std::nullopt;
 
   // GetElementPtrInst *op_gep =
       // cast<GetElementPtrInst>(li->getPointerOperand());
 
   // Check 4: Pointers should be from the same basic block
   if (dest_gep->getParent() != op_gep->getParent())
-    return None;
+    return std::nullopt;
 
   // Check 5: both geps should have the same type
   if (dest_gep->getType() != op_gep->getType())
-    return None;
+    return std::nullopt;
 
   // errs() << *dest_gep << "\n";
   // errs() << *op_gep << "\n";
 
   if (dest_gep->getNumOperands() != op_gep->getNumOperands())
-    return None;
+    return std::nullopt;
 
   // Check the base pointers first
   if (dest_gep->getPointerOperand() != op_gep->getPointerOperand())
-    return None;
+    return std::nullopt;
 
   for (unsigned i = 1; i < dest_gep->getNumOperands(); i++) {
     if (!check_operands_equals(dest_gep->getOperand(i), op_gep->getOperand(i)))
-      return None;
+      return std::nullopt;
   }
 
   return op_gep;
@@ -265,7 +265,7 @@ LoadInst* Identify::find_load_inst(Value *V) {
 
 }
 
-Optional<Geps> Identify::good_to_go(Instruction *I) {
+std::optional<Geps> Identify::good_to_go(Instruction *I) {
   // Given I as:
   //  I: %p_new = op %p_old, %v
   //
@@ -305,12 +305,12 @@ Optional<Geps> Identify::good_to_go(Instruction *I) {
 
   // Check 1
   if (!is_arith_inst_of_interest(I))
-    return None;
+    return std::nullopt;
 
   // Check 2
-  Optional<StoreInst *> store = can_reach_store(I);
+  std::optional<StoreInst *> store = can_reach_store(I);
   if (!store)
-    return None;
+    return std::nullopt;
 
   GetElementPtrInst *dest_gep = nullptr;
 
@@ -319,13 +319,13 @@ Optional<Geps> Identify::good_to_go(Instruction *I) {
     if (isa<GetElementPtrInst>(bit->getOperand(0)))
       dest_gep = cast<GetElementPtrInst>(bit->getOperand(0));
     else
-      return None;
+      return std::nullopt;
   }
   else if (isa<GetElementPtrInst>((*store)->getPointerOperand())){
     dest_gep = cast<GetElementPtrInst>((*store)->getPointerOperand());
   }
   else {
-    return None;
+    return std::nullopt;
   }
 
   // Perform a check on both operands
@@ -341,13 +341,13 @@ Optional<Geps> Identify::good_to_go(Instruction *I) {
       continue;
 
     // Check 5:
-    if (Optional<GetElementPtrInst *> op_gep = check_op(load, dest_gep)) {
+    if (std::optional<GetElementPtrInst *> op_gep = check_op(load, dest_gep)) {
       return Geps(dest_gep, *op_gep, *store, load, I, num_op + 1);
     }
 
   }
 
-  return None;
+  return std::nullopt;
 }
 
 //
@@ -371,7 +371,7 @@ bool Identify::runOnFunction(Function &F) {
 
   for (auto &BB : F) {
     for (auto &I : BB) {
-      if (Optional<Geps> g = good_to_go(&I)) {
+      if (std::optional<Geps> g = good_to_go(&I)) {
         if (can_insert_if(*g)){
           instructions_of_interest.push_back(*g);
         }
@@ -387,7 +387,7 @@ bool Identify::runOnFunction(Function &F) {
     const DebugLoc &loc = I->getDebugLoc();
     if (loc) {
       auto *Scope = cast<DIScope>(loc.getScope());
-      DEBUG(dbgs() << *I << " [" << Scope->getFilename() << ":" << loc.getLine()
+      LLVM_DEBUG(dbgs() << *I << " [" << Scope->getFilename() << ":" << loc.getLine()
                    << "]"
                    << "\n");
     }

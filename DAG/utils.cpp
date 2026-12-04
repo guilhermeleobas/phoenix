@@ -1,3 +1,4 @@
+#include "llvm/Config/llvm-config.h"
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/InstIterator.h"  // To use the iterator instructions(f)
 #include "llvm/IR/Instructions.h"  // To have access to the Instructions.
@@ -63,7 +64,11 @@ Function *CloneFunction(Function *F, ValueToValueMapTy &VMap, const Twine &name)
     }
 
   SmallVector<ReturnInst *, 8> Returns;  // Ignore returns cloned.
+#if LLVM_VERSION_MAJOR >= 14
+  CloneFunctionInto(NewF, F, VMap, CloneFunctionChangeType::LocalChangesOnly, Returns, ".s", nullptr);
+#else
   CloneFunctionInto(NewF, F, VMap, F->getSubprogram() != nullptr, Returns, ".s", nullptr);
+#endif
 
   return NewF;
 }

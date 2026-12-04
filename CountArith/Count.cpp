@@ -37,7 +37,7 @@ void Count::dump() {
     vec.push_back (it.first);
   }
 
-  sort(begin(vec), end(vec), [](const Instruction *a, const Instruction *b){
+  llvm::sort(begin(vec), end(vec), [](const Instruction *a, const Instruction *b){
     return a->getOpcode() > b->getOpcode();
   });
 
@@ -77,7 +77,7 @@ void Count::track_int(Module &M, Instruction *I, Value *op1, Value *op2,
 
   IRBuilder<> Builder(g.get_store_inst()); // Store is the insertion point
 
-  Constant *const_function = M.getOrInsertFunction(
+  auto const_function = M.getOrInsertFunction(
       "record_arith_int", FunctionType::getVoidTy(M.getContext()),
       Type::getInt64Ty(M.getContext()),   // opcode
       Type::getInt64Ty(M.getContext()),   // ID
@@ -86,8 +86,6 @@ void Count::track_int(Module &M, Instruction *I, Value *op1, Value *op2,
       Type::getInt8PtrTy(M.getContext()), // dest_address
       Type::getInt8PtrTy(M.getContext()), // op_address
       Type::getInt32Ty(M.getContext()));  // operand_pos
-
-  Function *f = cast<Function>(const_function);
 
   Value *se1 = op1->getType()->isIntegerTy(64)
                    ? op1
@@ -107,7 +105,7 @@ void Count::track_int(Module &M, Instruction *I, Value *op1, Value *op2,
   params.push_back(
       Builder.CreateBitCast(g.get_op_gep(), Builder.getInt8PtrTy())); // destiny GEP
   params.push_back(Builder.getInt32(g.get_operand_pos())); // Operand pos (1 or 2)
-  CallInst *call = Builder.CreateCall(f, params);
+  CallInst *call = Builder.CreateCall(const_function, params);
 }
 
 void Count::track_float(Module &M, Instruction *I, Value *op1, Value *op2,
@@ -117,7 +115,7 @@ void Count::track_float(Module &M, Instruction *I, Value *op1, Value *op2,
 
   IRBuilder<> Builder(g.get_store_inst()); // Store is the insertion point
 
-  Constant *const_function = M.getOrInsertFunction(
+  auto const_function = M.getOrInsertFunction(
       "record_arith_float", FunctionType::getVoidTy(M.getContext()),
       Type::getInt64Ty(M.getContext()),   // opcode
       Type::getInt64Ty(M.getContext()),   // ID
@@ -126,8 +124,6 @@ void Count::track_float(Module &M, Instruction *I, Value *op1, Value *op2,
       Type::getInt8PtrTy(M.getContext()), // dest_address
       Type::getInt8PtrTy(M.getContext()), // op_address
       Type::getInt32Ty(M.getContext()));  // operand_pos
-
-  Function *f = cast<Function>(const_function);
 
   Value *se1 = op1->getType()->isDoubleTy()
                    ? op1
@@ -147,7 +143,7 @@ void Count::track_float(Module &M, Instruction *I, Value *op1, Value *op2,
   params.push_back(
       Builder.CreateBitCast(g.get_op_gep(), Builder.getInt8PtrTy())); // destiny GEP
   params.push_back(Builder.getInt32(g.get_operand_pos())); // Operand pos (1 or 2)
-  CallInst *call = Builder.CreateCall(f, params);
+  CallInst *call = Builder.CreateCall(const_function, params);
 }
 
 // Create a call to `dump_arith` function
@@ -155,13 +151,11 @@ void Count::insert_dump_call(Module &M, Instruction *I) {
   IRBuilder<> Builder(I);
 
   // Let's create the function call
-  Constant *const_function = M.getOrInsertFunction(
+  auto const_function = M.getOrInsertFunction(
       "dump_arith", FunctionType::getVoidTy(M.getContext()));
 
-  Function *f = cast<Function>(const_function);
-
   // Create the call
-  Builder.CreateCall(f, std::vector<Value *>());
+  Builder.CreateCall(const_function, std::vector<Value *>());
 }
 
 // Find the return inst and create call to `dump_arith`
