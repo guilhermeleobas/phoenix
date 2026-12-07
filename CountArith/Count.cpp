@@ -83,8 +83,8 @@ void Count::track_int(Module &M, Instruction *I, Value *op1, Value *op2,
       Type::getInt64Ty(M.getContext()),   // ID
       Type::getInt64Ty(M.getContext()),   // op1
       Type::getInt64Ty(M.getContext()),   // op2
-      Type::getInt8PtrTy(M.getContext()), // dest_address
-      Type::getInt8PtrTy(M.getContext()), // op_address
+      PointerType::get(M.getContext(), 0), // dest_address
+      PointerType::get(M.getContext(), 0), // op_address
       Type::getInt32Ty(M.getContext()));  // operand_pos
 
   Value *se1 = op1->getType()->isIntegerTy(64)
@@ -101,9 +101,9 @@ void Count::track_int(Module &M, Instruction *I, Value *op1, Value *op2,
   params.push_back(se1);                              // value1
   params.push_back(se2);                              // value2
   params.push_back(
-      Builder.CreateBitCast(g.get_dest_gep(), Builder.getInt8PtrTy())); // destiny GEP
+      Builder.CreateBitCast(g.get_dest_gep(), Builder.getPtrTy())); // destiny GEP
   params.push_back(
-      Builder.CreateBitCast(g.get_op_gep(), Builder.getInt8PtrTy())); // destiny GEP
+      Builder.CreateBitCast(g.get_op_gep(), Builder.getPtrTy())); // destiny GEP
   params.push_back(Builder.getInt32(g.get_operand_pos())); // Operand pos (1 or 2)
   CallInst *call = Builder.CreateCall(const_function, params);
 }
@@ -121,8 +121,8 @@ void Count::track_float(Module &M, Instruction *I, Value *op1, Value *op2,
       Type::getInt64Ty(M.getContext()),   // ID
       Type::getDoubleTy(M.getContext()),  // op1
       Type::getDoubleTy(M.getContext()),  // op2
-      Type::getInt8PtrTy(M.getContext()), // dest_address
-      Type::getInt8PtrTy(M.getContext()), // op_address
+      PointerType::get(M.getContext(), 0), // dest_address
+      PointerType::get(M.getContext(), 0), // op_address
       Type::getInt32Ty(M.getContext()));  // operand_pos
 
   Value *se1 = op1->getType()->isDoubleTy()
@@ -139,9 +139,9 @@ void Count::track_float(Module &M, Instruction *I, Value *op1, Value *op2,
   params.push_back(se1);                              // value1
   params.push_back(se2);                              // value2
   params.push_back(
-      Builder.CreateBitCast(g.get_dest_gep(), Builder.getInt8PtrTy())); // destiny GEP
+      Builder.CreateBitCast(g.get_dest_gep(), Builder.getPtrTy())); // destiny GEP
   params.push_back(
-      Builder.CreateBitCast(g.get_op_gep(), Builder.getInt8PtrTy())); // destiny GEP
+      Builder.CreateBitCast(g.get_op_gep(), Builder.getPtrTy())); // destiny GEP
   params.push_back(Builder.getInt32(g.get_operand_pos())); // Operand pos (1 or 2)
   CallInst *call = Builder.CreateCall(const_function, params);
 }

@@ -1,4 +1,5 @@
 #include "llvm/Config/llvm-config.h"
+#include "llvm/IR/Module.h"
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/InstIterator.h"  // To use the iterator instructions(f)
 #include "llvm/IR/Instructions.h"  // To have access to the Instructions.

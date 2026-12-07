@@ -17,6 +17,9 @@
 #include "llvm/Support/Debug.h"        // To print error messages.
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/ErrorHandling.h"
+#include "llvm/Passes/PassBuilder.h"
+#include "llvm/Passes/PassPlugin.h"
+#include "llvm/IR/PassManager.h"
 #include "llvm/Support/raw_ostream.h"  // For dbgs()
 #include "llvm/Transforms/Utils/BasicBlockUtils.h"
 #include "llvm/Transforms/Utils/Cloning.h"
@@ -195,3 +198,29 @@ void DAG::getAnalysisUsage(AnalysisUsage &AU) const {
 
 char DAG::ID = 0;
 static RegisterPass<DAG> X("DAG", "DAG pattern a = a OP b", false, false);
+namespace {
+struct DAGNewPM : public PassInfoMixin<DAGNewPM> {
+  PreservedAnalyses run(Function &F, FunctionAnalysisManager &FAM) {
+    if (F.isDeclaration()) return PreservedAnalyses::all();
+    LoopInfo &LI = FAM.getResult<LoopAnalysis>(F);
+    DominatorTree &DT = FAM.getResult<DominatorTreeAnalysis>(F);
+    if (DagInstrumentation == OptType::AccumulatorEAE)
+      phoenix::loop_carried_accumulator_eae(F, &LI, &DT);
+    return PreservedAnalyses::all();
+  }
+  static StringRef name() { return "DAG"; }
+};
+}
+
+extern "C" LLVM_ATTRIBUTE_WEAK ::llvm::PassPluginLibraryInfo
+llvmGetPassPluginInfo() {
+  return {LLVM_PLUGIN_API_VERSION, "DAG", LLVM_VERSION_STRING,
+          [](PassBuilder &PB) {
+            PB.registerPipelineParsingCallback(
+                [](StringRef Name, FunctionPassManager &FPM,
+                   ArrayRef<PassBuilder::PipelineElement>) {
+                  if (Name == "dag") { FPM.addPass(DAGNewPM()); return true; }
+                  return false;
+                });
+          }};
+}
